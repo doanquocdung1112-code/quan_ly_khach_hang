@@ -1234,17 +1234,19 @@ function capMa(maNV) {
 // Thêm / xoá nhân viên (anh Dũng yêu cầu 22/12/2026).
 function veThemNV() {
   man('Thêm nhân viên', '<div class="the">' +
+    '<label>Mã NV * (mã công ty)</label><input id="nvMa" placeholder="Ví dụ: N431" autocomplete="off" autocapitalize="characters">' +
     '<label>Họ tên *</label><input id="nvHoTen" placeholder="Ví dụ: Nguyễn Văn An" autocomplete="off">' +
     '<label>Tên gọi (hiện trong app, không trùng bạn khác)</label><input id="nvTen" placeholder="Ví dụ: An" autocomplete="off">' +
-    '<label>Gmail (không bắt buộc)</label><input id="nvGmail" type="email" placeholder="ban@gmail.com" autocomplete="off">' +
-    '<p class="nhat">App tự đặt Mã NV, tạo 3 tab riêng cho bạn ấy trong Sheet và cấp PIN ngay để anh gửi.</p>' +
+    '<label>Gmail</label><input id="nvGmail" type="email" placeholder="ban@gmail.com" autocomplete="off">' +
+    '<p class="nhat">App tạo 3 tab riêng cho bạn ấy trong Sheet và cấp PIN ngay để anh gửi.</p>' +
     '<div class="hang-nut"><button class="nut chinh" onclick="luuThemNV()">Thêm và cấp PIN</button></div></div>', true);
-  setTimeout(function () { if ($('nvHoTen')) $('nvHoTen').focus(); }, 50);
+  setTimeout(function () { if ($('nvMa')) $('nvMa').focus(); }, 50);
 }
 function luuThemNV() {
-  var hoTen = $('nvHoTen').value.trim(), ten = $('nvTen').value.trim(), gmail = $('nvGmail').value.trim();
+  var ma = $('nvMa').value.trim().toUpperCase(), hoTen = $('nvHoTen').value.trim(), ten = $('nvTen').value.trim(), gmail = $('nvGmail').value.trim();
+  if (!ma) return bao('Nhập Mã NV (mã công ty).');
   if (!hoTen) return bao('Nhập họ tên nhân viên.');
-  goi('themNV', { hoTen: hoTen, ten: ten, gmail: gmail }, function (r) {
+  goi('themNV', { ma: ma, hoTen: hoTen, ten: ten, gmail: gmail }, function (r) {
     man('Đã thêm ' + r.ten, '<div class="the"><div class="nhat">Mã NV</div><div class="ma-lon">' + e(r.ma) + '</div><div class="nhat">PIN</div><div class="ma-lon">' + e(r.pin) + '</div>' +
       '<p>Gửi <b>riêng</b> cho ' + e(r.ten) + ' qua Zalo, kèm link app: Mã NV <b>' + e(r.ma) + '</b> và PIN ở trên. PIN chỉ hiện <b>một lần</b> ở đây; quên thì anh bấm "Cấp mã mới".</p>' +
       '<div class="hang-nut"><button class="nut chinh" onclick="taiLai(function(){lichSu=[veDanhSach,veNhanVien];veNhanVien();})">Xong</button></div></div>', false);
