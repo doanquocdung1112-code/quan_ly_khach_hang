@@ -1,6 +1,6 @@
-// Bản v1. Trang và icon: lấy mới từ mạng trước, mất mạng thì dùng bản đã lưu. Không lưu dữ liệu khách (gọi máy chủ không qua đây).
-var KHO = 'app-khach-v1';
-var TEP = ['./', 'index.html', 'config.js?v=v1', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-96.png'];
+// Bản v2. Trang và icon: lấy mới từ mạng trước, mất mạng thì dùng bản đã lưu. Không lưu dữ liệu khách (gọi máy chủ không qua đây).
+var KHO = 'app-khach-v2';
+var TEP = ['./', 'index.html', 'config.js?v=v2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-96.png'];
 self.addEventListener('install', function (e) { self.skipWaiting(); e.waitUntil(caches.open(KHO).then(function (c) { return c.addAll(TEP); })); });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== KHO; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); }));
