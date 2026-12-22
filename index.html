@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="Khách hàng">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Khách hàng</title>
-<script src="config.js?v=v5"></script>
+<script src="config.js?v=v6"></script>
 
 <style>
   :root { --nen:#f3f5f9; --the:#fff; --chu:#1d2430; --nhat:#6b7380; --vien:#e3e7ee; --chinh:#2457d6; --xanh:#1f8a4c; --cam:#c76a00; --do:#c0392b; --menu:#1f2b4a; --rong-menu:236px; }
@@ -216,19 +216,58 @@ function taiLoi(sau, lan, loi) {
   man('Không tải được', '<div class="the"><p>Không tải được dữ liệu, thường do Google hoặc mạng chập chờn.</p><p class="nhat">' + e(loi) + '</p>' +
     '<div class="hang-nut"><button class="nut chinh" onclick="taiLai(TAI_SAU)">Thử lại</button></div></div>', false);
 }
-function taiLai(sau, lan) {
+function taiLai(sau, lan, nen) {
   if (BO_TAI_LAI) { BO_TAI_LAI = false; return sau ? sau() : veHomNay(); }
   lan = lan || 0;
   goi('layDuLieu', undefined, function (d) {
     if (d.canMa) return canMa();
     daThuThe = false;
-    d.khach = moBang(d.khach); d.don = moBang(d.don); d.viec = moBang(d.viec);
-    D = d; D.nhanVien = d.nhanVien || [];
-    document.body.classList.remove('chua-vao'); veMenu();
+    khoGhi('du', d);
+    apDuLieu(d);
+    if (nen) return lamMoiManHien();   // đang hiện dữ liệu cất ở máy: chỉ vẽ lại khi bạn chưa mở form
     sau ? sau() : veHomNay();
-    var thangNay = ngayStr(new Date()).slice(0, 7);
-    if (!KPI_NHO[thangNay]) taiKPI(thangNay, function () {});   // tải sẵn KPI ở nền
-  }, function (loi) { taiLoi(sau, lan, loi); });
+    taiSanNen();
+  }, function (loi) { if (nen) return; taiLoi(sau, lan, loi); });
+}
+function apDuLieu(d) {
+  d.khach = moBang(d.khach); d.don = moBang(d.don); d.viec = moBang(d.viec);
+  D = d; D.nhanVien = d.nhanVien || [];
+  document.body.classList.remove('chua-vao'); veMenu();
+}
+// ---------- Tăng tốc app cài máy (22/12/2026) ----------
+// 1) Cất bản dữ liệu gần nhất trong máy (localStorage): mở app hiện ngay, rồi lấy bản mới ở nền.
+// 2) Tải sẵn KPI, Báo giá, Tháng ở nền để bấm sang các ô không phải chờ. Đăng xuất / thẻ hỏng thì xoá hết.
+var KHO_TIEN_TO = 'appKhach_kho_';
+function khoGhi(k, v) { try { localStorage.setItem(KHO_TIEN_TO + k, JSON.stringify({ ai: (theNho() || '').slice(0, 12), v: v })); } catch (x) {} }
+function khoDoc(k) {
+  try { var o = JSON.parse(localStorage.getItem(KHO_TIEN_TO + k) || 'null'); return o && o.ai && o.ai === (theNho() || '').slice(0, 12) ? o.v : null; } catch (x) { return null; }
+}
+function khoXoa() { try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf(KHO_TIEN_TO) === 0) localStorage.removeItem(k); }); } catch (x) {} }
+var LAN_SAN_NEN = 0;
+function taiSanNen() {
+  if (Date.now() - LAN_SAN_NEN < 60000) return;   // sau mỗi lần lưu không tải lại cả loạt
+  LAN_SAN_NEN = Date.now();
+  var thangNay = ngayStr(new Date()).slice(0, 7);
+  setTimeout(function () {
+    if (!KPI_DANG[thangNay]) taiKPI(thangNay, function () {});
+    taiBG(function () {}, true);
+    if (laQL()) taiThang(thangNay, function () {});
+  }, 300);
+}
+function lamMoiManHien() {
+  var dangGo = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if (lichSu.length <= 1 && !dangGo && !document.body.classList.contains('chua-vao')) (lichSu[0] || veHomNay)();
+  taiSanNen();
+}
+function moApp() {
+  var d = theNho() && khoDoc('du');
+  if (!d) return taiLai();
+  var kpi = khoDoc('kpi'); if (kpi) KPI_NHO = kpi;
+  var bg = khoDoc('bg'); if (bg) BG = bg;
+  var th = khoDoc('thang'); if (th) THANG_NHO = th;
+  apDuLieu(d);
+  veHomNay();
+  taiLai(undefined, 0, true);
 }
 function laQL() { return !!(D.toi && D.toi.quanLy); }
 function tenNV(ma) { ma = ma || 'QL'; var n = D.nhanVien.filter(function (x) { return x.ma === ma; })[0]; return n ? n.ten : ma; }
@@ -245,6 +284,7 @@ function theNho(giaTri) {
   } catch (x) { return ''; }   // trình duyệt chặn bộ nhớ thì thôi, vẫn nhập mã như cũ
 }
 function canMa() {
+  khoXoa();
   if (theNho()) theNho('');   // thẻ hết hiệu lực (anh cấp mã mới, tắt bạn, đổi mật khẩu) → đăng nhập lại
   veNhapMa();
 }
@@ -292,7 +332,7 @@ function nhapMa(ev) {
 function dangXuat() {
   if (!confirm('Đăng xuất khỏi máy này?')) return;
   chay('dangXuat', undefined, function () {}, function () {});   // gửi thẻ lên để xoá, rồi mới xoá ở máy
-  theNho(''); dongMenu();
+  khoXoa(); theNho(''); dongMenu();
   D = { khach: [], don: [], viec: [], nhom: [], gia: [], toi: {}, nhanVien: [] };
   veNhapMa();
 }
@@ -946,8 +986,17 @@ function veThang(thang) {
   TU_THANG = false;
   lichSu = [veThang];
   THANG_XEM = thang || THANG_XEM || ngayStr(new Date()).slice(0, 7);
-  man('Tháng', tabBar('thang') + '<p class="trong">Đang tải…</p>', false);
-  goi('layThang', THANG_XEM, function (r) { veThangHtml(r); });
+  var t = THANG_XEM;
+  if (THANG_NHO[t]) veThangHtml(THANG_NHO[t]);
+  else man('Tháng', tabBar('thang') + '<p class="trong">Đang tải…</p>', false);
+  taiThang(t, function (r, doi) { if (THANG_XEM === t && lichSu[lichSu.length - 1] === veThang && (doi || !document.querySelector('#man input[type=month]'))) veThangHtml(r); });
+}
+var THANG_NHO = {};
+function taiThang(t, sau) {
+  goi('layThang', t, function (r) {
+    var doi = JSON.stringify(THANG_NHO[t] || null) !== JSON.stringify(r);
+    THANG_NHO[t] = r; khoGhi('thang', THANG_NHO); sau(r, doi);
+  }, function () {});
 }
 function khachCuaDon(maDon) { var d = D.don.filter(function (x) { return x['Mã đơn'] === maDon; })[0]; return d ? d['Mã khách'] : ''; }
 function veThangHtml(r) {
@@ -1005,7 +1054,7 @@ function taiKPI(thang, sau) {
     if (KPI_DANG[thang] !== d) return;   // đã lưu KPI trong lúc chờ: bỏ kết quả cũ này
     delete KPI_DANG[thang];
     var cu = JSON.stringify(KPI_NHO[thang] || null), doi = cu !== JSON.stringify(r);
-    KPI_NHO[thang] = r;
+    KPI_NHO[thang] = r; khoGhi('kpi', KPI_NHO);
     d.cho.forEach(function (f) { f(r, doi); });
   });
 }
@@ -1228,17 +1277,19 @@ function veDongNhatKy() {
   man('Nhật ký', html, true);
 }
 
-taiLai();
+moApp();
 // ---------- Báo giá cho khách (khối E, 21/12/2026) ----------
 // Ô "Báo giá": chọn khách cũ trong app hoặc khách mới, thêm mẫu (form theo từng mẫu, giá lấy từ tab App_MauBaoGia),
 // lưu vào tab App_BaoGia, tải PDF (máy chủ dựng) hoặc Excel (dựng ngay trên máy, không cần mạng thêm).
+var BG_MOI = false;
 var BG = null;              // { mau, congTy, goiThue, anh, ds } — tải một lần khi mở ô Báo giá
 var BG_F = null;            // báo giá đang soạn
 var BG_TIM = '';
 var KHOA_TU_VAN = 'appKhach_tuVan';
 function taiBG(sau, lamMoi) {
   if (BG && !lamMoi) return sau();
-  goi('layBaoGia', undefined, function (r) { BG = r; sau(); });
+  if (lamMoi) BG_MOI = true;
+  goi('layBaoGia', undefined, function (r) { BG = r; khoGhi('bg', r); sau(); });
 }
 function mauBG(ma) { return BG.mau.filter(function (m) { return m.ma === ma; })[0]; }
 function soVN(n) { return typeof n === 'number' ? n.toLocaleString('vi-VN') : String(n == null ? '' : n); }
@@ -1260,6 +1311,7 @@ var PA_TEN = { ca: 'Mua và thuê', mua: 'Chỉ mua', thue: 'Chỉ thuê' };
 function veBaoGia() {
   lichSu = [veBaoGia];
   if (!BG) man('Báo giá', tabBar('bg') + '<p class="trong">Đang tải…</p>', false);
+  else if (!BG_MOI) { BG_MOI = true; taiBG(function () { if (lichSu.length === 1 && lichSu[0] === veBaoGia && !document.activeElement.matches('#timBG')) veBaoGia(); }, true); }
   taiBG(function () {
     var html = tabBar('bg') + '<input class="tim" id="timBG" placeholder="Tìm khách, mẫu, mã báo giá…" oninput="BG_TIM=this.value;locBG()" value="' + e(BG_TIM) + '">' +
       '<div id="dsBG"></div><button class="nut-tron" onclick="sang(function(){veFormBG()})">+ Báo giá</button>';
