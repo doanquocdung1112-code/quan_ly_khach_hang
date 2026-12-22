@@ -1303,23 +1303,37 @@ function veBaoGia() {
   if (!BG) man('Báo giá', tabBar('bg') + '<p class="trong">Đang tải…</p>', false);
   else if (!BG_MOI) { BG_MOI = true; taiBG(function () { if (lichSu.length === 1 && lichSu[0] === veBaoGia && !document.activeElement.matches('#timBG')) veBaoGia(); }, true); }
   taiBG(function () {
-    var html = tabBar('bg') + '<input class="tim" id="timBG" placeholder="Tìm khách, mẫu, mã báo giá…" oninput="BG_TIM=this.value;locBG()" value="' + e(BG_TIM) + '">' +
+    var html = tabBar('bg') + (laQL() ? oCuaAiBG() : '') + '<input class="tim" id="timBG" placeholder="Tìm khách, mẫu, mã báo giá…" oninput="BG_TIM=this.value;locBG()" value="' + e(BG_TIM) + '">' +
       '<div id="dsBG"></div><button class="nut-tron" onclick="sang(function(){veFormBG()})">+ Báo giá</button>';
     man('Báo giá (' + BG.ds.length + ')', html, false);
     locBG();
   });
 }
+// Anh lọc báo giá theo người lập, giống ô Khách hàng (anh Dũng yêu cầu 22/12/2026). Nhân viên chỉ nhận báo giá của mình từ máy chủ.
+function dsNguoiBG() {
+  var ds = (D.nhanVien || []).map(function (n) { return [n.ma, n.ten]; });
+  if (!ds.some(function (x) { return x[0] === 'QL'; })) ds.unshift(['QL', 'Anh Dũng']);
+  return ds;
+}
+function oCuaAiBG() {
+  var dem = {}; BG.ds.forEach(function (b) { var k = b.nguoiLap || 'QL'; dem[k] = (dem[k] || 0) + 1; });
+  return '<label>Của ai</label><select id="cuaAi" onchange="CUA_AI=this.value;locBG()">' +
+    [['Tất cả', 'Tất cả (' + BG.ds.length + ')']].concat(dsNguoiBG().map(function (x) { return [x[0], x[1] + ' (' + (dem[x[0]] || 0) + ')']; })).map(function (x) {
+      return '<option value="' + e(x[0]) + '"' + (x[0] === CUA_AI ? ' selected' : '') + '>' + e(x[1]) + '</option>';
+    }).join('') + '</select><div style="height:8px"></div>';
+}
 function locBG() {
   var q = BG_TIM.toLowerCase().trim();
   var ds = BG.ds.filter(function (b) {
-    return !q || [b.ma, b.khach.ten, b.khach.lienHe, b.khach.sdt, b.dong.map(function (d) { return d.ten; }).join(' ')].join(' ').toLowerCase().indexOf(q) >= 0;
+    if (laQL() && CUA_AI !== 'Tất cả' && (b.nguoiLap || 'QL') !== CUA_AI) return false;
+    return !q || [b.ma, b.khach.ten, b.khach.lienHe, b.khach.sdt, b.dong.map(function (d) { return d.ten; }).join(' '), laQL() ? tenNV(b.nguoiLap) : ''].join(' ').toLowerCase().indexOf(q) >= 0;
   });
   $('dsBG').innerHTML = ds.length ? ds.map(function (b) {
     return '<div class="the bam" onclick="moBG(\'' + e(b.ma) + '\')"><div class="dong"><span class="ten">' + e(b.khach.ten) + '</span><span class="nhat">' + e(ngayDep(b.ngay)) + '</span></div>' +
       '<div class="nhat">' + e(b.dong.map(function (d) { return d.mau + (d.slMua && b.phuongAn !== 'thue' ? ' × ' + d.slMua : ''); }).join(', ')) + '</div>' +
       '<div class="dong nhat"><span>' + e(b.ma) + ' · ' + e(PA_TEN[b.phuongAn] || '') + (laQL() ? ' · ' + e(tenNV(b.nguoiLap)) : '') + '</span><span>' +
       (b.phuongAn !== 'thue' && b.tongMua ? tienBG(Number(b.tongMua)) : '') + '</span></div></div>';
-  }).join('') : '<p class="trong">' + (BG.ds.length ? 'Không có báo giá nào khớp.' : 'Chưa có báo giá. Bấm "+ Báo giá" để lập.') + '</p>';
+  }).join('') : '<p class="trong">' + (BG.ds.length ? (laQL() && CUA_AI !== 'Tất cả' && !q ? 'Bạn này chưa có báo giá nào.' : 'Không có báo giá nào khớp.') : 'Chưa có báo giá. Bấm "+ Báo giá" để lập.') + '</p>';
 }
 function moBG(ma) { sang(function () { veChiTietBG(ma); }); }
 function bgTheoMa(ma) { return BG.ds.filter(function (b) { return b.ma === ma; })[0]; }
