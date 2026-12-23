@@ -240,7 +240,7 @@ function taiSanNen() {
   var thangNay = ngayStr(new Date()).slice(0, 7);
   setTimeout(function () {
     if (!KPI_DANG[thangNay]) taiKPI(thangNay, function () {});
-    taiBG(function () {}, true);
+    if (!laNL()) taiBG(function () {}, true);   // tài khoản nhập liệu không có báo giá
     if (laQL()) taiThang(thangNay, function () {});
   }, 300);
 }
@@ -260,6 +260,10 @@ function moApp() {
   taiLai(undefined, 0, true);
 }
 function laQL() { return !!(D.toi && D.toi.quanLy); }
+// Vai trò "Nhập liệu" (23/12/2026): xem và nhập khách, đơn, việc cho cả team; nhập số KPI (không công bố); không ẩn, không báo giá, không quản trị.
+function laNL() { return !!(D.toi && D.toi.nhapLieu); }
+function xemTeam() { return laQL() || laNL(); }
+function dsNVBan() { return D.nhanVien.filter(function (n) { return n.vaiTro !== 'Nhập liệu'; }); }
 function tenChonNV(n) { return n.ten + (n.dangDung === 'Đã xoá' ? ' (đã xoá)' : ''); }
 function tenNV(ma) { ma = ma || 'QL'; var n = D.nhanVien.filter(function (x) { return x.ma === ma; })[0]; return n ? n.ten : ma; }
 
@@ -343,6 +347,7 @@ function svg(k) { return '<svg viewBox="0 0 24 24">' + IC[k] + '</svg>'; }
 function dsMuc() {
   var ds = [['viec', 'Việc hôm nay', 'Hôm nay', 'veHomNayMoi()'], ['khach', 'Khách hàng', 'Khách', 'veDanhSach()'], ['kpi', 'KPI', 'KPI', 'veKPI()'],
     ['goiy', 'Gợi ý chào hàng', 'Gợi ý', 'veGoiYMoi()'], ['bg', 'Báo giá', 'Báo giá', 'veBaoGia()']];
+  if (laNL()) ds = ds.filter(function (m) { return m[0] !== 'bg'; });
   if (laQL()) ds.push(['-', 'Quản trị'], ['thang', 'Tổng hợp tháng', '', 'veThang()'],
     ['nv', 'Nhân viên', '', 'lichSu=[veDanhSach];sang(veNhanVien)'], ['nk', 'Nhật ký', '', 'lichSu=[veDanhSach];sang(veNhatKy)']);
   return ds;
@@ -359,7 +364,7 @@ function veMenu() {
   var ten = (D.toi && D.toi.ten) || '';
   $('toi').textContent = ten;
   $('chuDau').textContent = ten.replace(/^Anh\s+/, '').trim().charAt(0).toUpperCase();
-  $('vaiTro').textContent = laQL() ? 'Quản trị' : (D.toi && D.toi.ma ? 'Nhân viên · ' + D.toi.ma : '');
+  $('vaiTro').textContent = laQL() ? 'Quản trị' : (D.toi && D.toi.ma ? (laNL() ? 'Nhập liệu · ' : 'Nhân viên · ') + D.toi.ma : '');
 }
 function chonMenu(k) {
   var m = dsMuc().filter(function (x) { return x[0] === k; })[0];
@@ -425,14 +430,14 @@ function hoiThamTinh(coKhach, viec, don, hom) {
 function gomViec() {
   var hom = ngayStr(new Date()), den = congThang(hom, 3), tu = congThang(hom, -3);
   var khach = {}; D.khach.forEach(function (k) { khach[k['Mã khách']] = k; });
-  var cua = function (ma) { var k = khach[ma]; return !!k && !(laQL() && CUA_AI !== 'Tất cả' && (k['NV phụ trách'] || 'QL') !== CUA_AI); };
+  var cua = function (ma) { var k = khach[ma]; return !!k && !(xemTeam() && CUA_AI !== 'Tất cả' && (k['NV phụ trách'] || 'QL') !== CUA_AI); };
   var g = { qua: [], nay: [], bao: [], hd: [], sap: [], hdSap: [], hdMoi: [], hdLau: [] };   // khối 10: hd = sắp + mới (như cũ); hdLau = hết hạn trước 3 tháng qua
   var daCo = {};   // loại|mã đơn → đã có dòng việc (mở hoặc đã xong)
   D.viec.forEach(function (v) { if (v['Mã đơn']) daCo[v['Loại'] + '|' + v['Mã đơn']] = true; });
   D.viec.forEach(function (v) {
     // Khối 11: nhắc riêng (không gắn khách) chỉ của người tạo; máy chủ đã chỉ gửi đúng việc của người này. Anh chọn "Của <bạn>" thì ẩn nhắc riêng của anh.
     var rieng = !v['Mã khách'];
-    if (v['Ngày xong'] || (rieng ? (laQL() && CUA_AI !== 'Tất cả' && CUA_AI !== 'QL') : !cua(v['Mã khách']))) return;
+    if (v['Ngày xong'] || (rieng ? (xemTeam() && CUA_AI !== 'Tất cả' && CUA_AI !== 'QL') : !cua(v['Mã khách']))) return;
     var ngay = String(v['Ngày hẹn'] || '');
     var m = { maViec: v['Mã việc'], maKhach: v['Mã khách'], maDon: v['Mã đơn'] || '', loai: v['Loại'] || 'Gọi lại', text: v['Việc cần làm'], ngay: ngay, gio: giuGio(v['Giờ hẹn']) };
     if (!ngay) { m.chuaNgay = true; g.nay.push(m); }
@@ -486,7 +491,7 @@ function dongViec(m, i, khach) {
   var daHet = m.loai === 'HĐ hết hạn' && m.con < 0;
   return '<div class="the"><div class="dong"><span class="ten bam" onclick="moKhach(\'' + e(m.maKhach) + '\')">' + e(k['Tên khách'] || m.maKhach) + '</span>' +
     '<span class="nhan' + (daHet ? ' do' : m.loai !== 'Gọi lại' ? ' bg' : '') + '">' + e(daHet ? 'Đã hết hạn' : m.loai) + '</span></div>' +
-    '<div>' + e(m.text) + '</div><div class="nhat">' + e(nho) + (laQL() ? ' · ' + e(tenNV(k['NV phụ trách'])) : '') + '</div>' +
+    '<div>' + e(m.text) + '</div><div class="nhat">' + e(nho) + (xemTeam() ? ' · ' + e(tenNV(k['NV phụ trách'])) : '') + '</div>' +
     '<div class="hang-nut"><a class="nut chinh" href="tel:' + sdt + '">Gọi</a><a class="nut" href="https://zalo.me/' + zalo + '" target="_blank">Zalo</a>' +
     '<button class="nut" onclick="moXong(' + i + ')">Xong</button></div><div id="xong' + i + '"></div></div>';
 }
@@ -521,8 +526,8 @@ function veHomNay() {
   var hdCon = { sap: ['hdSap', 'HĐ sắp hết hạn (3 tháng tới)', g.hdSap, 'Không có HĐ nào sắp hết hạn.', 'Ngày hết hạn = ngày lắp + kỳ hạn, có thể lệch vài ngày.'],
     moi: ['hdMoi', 'HĐ mới hết hạn (3 tháng qua)', g.hdMoi, 'Không có HĐ nào mới hết hạn.', 'Vừa hết hạn gần nhất xếp trước.'],
     lau: ['hdLau', 'HĐ hết hạn lâu (trước 3 tháng qua)', g.hdLau, 'Không có HĐ hết hạn lâu.', 'Hết hạn gần đây nhất xếp trước. Tin Telegram 8h không tính nhóm này.'] };
-  var loc = laQL() ? '<select id="cuaAi" onchange="CUA_AI=this.value;veHomNay()">' +
-    [['Tất cả', 'Của ai: tất cả']].concat(D.nhanVien.map(function (n) { return [n.ma, 'Của ' + tenChonNV(n)]; })).map(function (x) {
+  var loc = xemTeam() ? '<select id="cuaAi" onchange="CUA_AI=this.value;veHomNay()">' +
+    [['Tất cả', 'Của ai: tất cả']].concat(dsNVBan().map(function (n) { return [n.ma, 'Của ' + tenChonNV(n)]; })).map(function (x) {
       return '<option value="' + e(x[0]) + '"' + (x[0] === CUA_AI ? ' selected' : '') + '>' + e(x[1]) + '</option>';
     }).join('') + '</select>' : '';
   var tom = '<div class="tom">Quá hạn <b>' + g.qua.length + '</b> · Hôm nay <b>' + g.nay.length + '</b> · Báo giá dở <b>' + g.bao.length + '</b> · HĐ hết hạn <b>' + hdTong + '</b> · Hỏi thăm <b>' + g.ht.length + '</b></div>';
@@ -605,7 +610,7 @@ function chaoLoaiMay(sp) {
 function chaoTinh() {
   var hom = ngayStr(new Date()), moc = congNgay(hom, -CHAO.LAP_GAN), lai = congNgay(hom, -CHAO.NGAY_LAI);
   var khach = {}; D.khach.forEach(function (k) { khach[k['Mã khách']] = k; });
-  var cua = function (ma) { var k = khach[ma]; return !!k && !(laQL() && CUA_AI !== 'Tất cả' && (k['NV phụ trách'] || 'QL') !== CUA_AI); };
+  var cua = function (ma) { var k = khach[ma]; return !!k && !(xemTeam() && CUA_AI !== 'Tất cả' && (k['NV phụ trách'] || 'QL') !== CUA_AI); };
   var t = {};   // mã khách → những gì khách đang có
   D.don.forEach(function (d) {
     var ma = d['Mã khách'], tt = d['Trạng thái đơn'];
@@ -685,8 +690,8 @@ function veGoiY() {
   var ds = CHAO_NHOM_DANG ? tat.filter(function (m) { return m.nhom === CHAO_NHOM_DANG; }) : tat;
   CHAO_MUC = ds.slice(0, CHAO_HIEN);   // các thẻ đang hiện, bấm theo số thứ tự
   var khach = {}; D.khach.forEach(function (k) { khach[k['Mã khách']] = k; });
-  var loc = laQL() ? '<select id="cuaAi" onchange="CUA_AI=this.value;veGoiY()">' +
-    [['Tất cả', 'Của ai: tất cả']].concat(D.nhanVien.map(function (n) { return [n.ma, 'Của ' + tenChonNV(n)]; })).map(function (x) {
+  var loc = xemTeam() ? '<select id="cuaAi" onchange="CUA_AI=this.value;veGoiY()">' +
+    [['Tất cả', 'Của ai: tất cả']].concat(dsNVBan().map(function (n) { return [n.ma, 'Của ' + tenChonNV(n)]; })).map(function (x) {
       return '<option value="' + e(x[0]) + '"' + (x[0] === CUA_AI ? ' selected' : '') + '>' + e(x[1]) + '</option>';
     }).join('') + '</select>' : '';
   var hien = CHAO_MUC;
@@ -705,7 +710,7 @@ function chaoThe(m, i, k) {
   return '<div class="the"><div class="dong"><span class="ten bam" onclick="moKhach(\'' + e(m.maKhach) + '\')">' + e(k['Tên khách'] || m.maKhach) + '</span>' +
     '<span class="nhan bg">Nhóm ' + m.nhom + '</span></div>' +
     '<div>' + e(n.lyDo) + '</div>' +
-    '<div class="nhat">' + e(k['Loại khách']) + (m.dang ? ' · đang có: ' + e(m.dang) : '') + (laQL() ? ' · ' + e(tenNV(k['NV phụ trách'])) : '') + '</div>' +
+    '<div class="nhat">' + e(k['Loại khách']) + (m.dang ? ' · đang có: ' + e(m.dang) : '') + (xemTeam() ? ' · ' + e(tenNV(k['NV phụ trách'])) : '') + '</div>' +
     '<div class="nhat">Mẫu nên chào: <b>' + e(m.mau) + '</b></div>' +
     '<div class="hang-nut"><button class="nut chinh" onclick="chaoSoan(' + i + ')">Soạn tin</button>' +
     '<button class="nut" onclick="chaoMoDa(' + i + ')">Đã chào</button>' +
@@ -754,9 +759,9 @@ function chaoLuu(i, ketQua, hen) {
 function veDanhSach() {
   lichSu = [veDanhSach];
   var ql = tabBar('khach') + (laQL() ? '<div class="hang-nut"><button class="nut" onclick="sang(veNhanVien)">Nhân viên</button>' +
-      '<button class="nut" onclick="sang(veNhatKy)">Nhật ký</button></div>' +
+      '<button class="nut" onclick="sang(veNhatKy)">Nhật ký</button></div>' : '') + (xemTeam() ?
       '<label>Của ai</label>' + '<select id="cuaAi" onchange="CUA_AI=this.value;locKhach()">' +
-      [['Tất cả', 'Tất cả']].concat(D.nhanVien.map(function (n) { return [n.ma, tenChonNV(n)]; })).map(function (x) {
+      [['Tất cả', 'Tất cả']].concat(dsNVBan().map(function (n) { return [n.ma, tenChonNV(n)]; })).map(function (x) {
         return '<option value="' + e(x[0]) + '"' + (x[0] === CUA_AI ? ' selected' : '') + '>' + e(x[1]) + '</option>';
       }).join('') + '</select><div style="height:8px"></div>' : '');
   var html = ql + '<input class="tim" id="tim" placeholder="Tìm tên, SĐT, công ty…" oninput="locKhach()">' +
@@ -771,7 +776,7 @@ function coBaoGia(ma) { return D.don.some(function (d) { return d['Mã khách'] 
 function locKhach() {
   var q = ($('tim') ? $('tim').value : '').toLowerCase().trim(), qs = so(q);
   var ds = D.khach.filter(function (k) {
-    if (laQL() && CUA_AI !== 'Tất cả' && (k['NV phụ trách'] || 'QL') !== CUA_AI) return false;
+    if (xemTeam() && CUA_AI !== 'Tất cả' && (k['NV phụ trách'] || 'QL') !== CUA_AI) return false;
     if (LOC === 'Báo giá dở' && !coBaoGia(k['Mã khách'])) return false;
     if (LOC !== 'Tất cả' && LOC !== 'Báo giá dở' && k['Trạng thái'] !== LOC) return false;
     if (!q) return true;
@@ -783,7 +788,7 @@ function locKhach() {
     return '<div class="the bam" onclick="moKhach(\'' + k['Mã khách'] + '\')"><div class="dong"><span class="ten">' + e(k['Tên khách']) +
       '</span><span class="nhan' + (bg ? ' bg' : '') + '">' + e(bg ? 'Báo giá dở' : (k['Trạng thái'] || 'Mới')) + '</span></div>' +
       '<div class="dong nhat"><span>' + e(k['Loại khách']) + (k['Người liên hệ'] ? ' · ' + e(k['Người liên hệ']) : '') +
-      (laQL() ? ' · ' + e(tenNV(k['NV phụ trách'])) : '') + '</span>' +
+      (xemTeam() ? ' · ' + e(tenNV(k['NV phụ trách'])) : '') + '</span>' +
       '<a class="sdt" href="tel:' + so(k['SĐT']) + '" onclick="event.stopPropagation()">' + e(k['SĐT']) + '</a></div></div>';
   }).join('') : '<p class="trong">Chưa có khách nào khớp.</p>';
 }
@@ -802,13 +807,13 @@ function veKhach(ma) {
     '<div class="hang-nut"><a class="nut chinh" href="tel:' + sdt + '">Gọi ' + e(k['SĐT']) + '</a>' +
     '<a class="nut" href="https://zalo.me/' + zalo + '" target="_blank">Zalo</a>' +
     '<button class="nut" onclick="sang(function(){veFormKhach(\'' + ma + '\')})">Sửa</button>' +
-    '<button class="nut" onclick="sang(function(){veFormBG(null,\'' + ma + '\')})">Báo giá</button></div>' +
+    (laNL() ? '' : '<button class="nut" onclick="sang(function(){veFormBG(null,\'' + ma + '\')})">Báo giá</button>') + '</div>' +
     tt('Người liên hệ', k['Người liên hệ']) + tt('Loại', k['Loại khách']) + tt('Kênh', k['Kênh']) + tt('Email', k['Email']) +
     tt('Địa chỉ giao / lắp', k['Địa chỉ giao / lắp']) + tt('Xuất hóa đơn', k['Thông tin xuất hóa đơn']) + tt('Nhu cầu', k['Nhu cầu']) +
     tt('Đã tư vấn', k['Sản phẩm đã tư vấn']) + tt('Lần cuối nói gì', k['Lần cuối nói gì']) + tt('Ghi chú', k['Ghi chú']) +
     '<div class="nhat">Cập nhật ' + e(k['Ngày cập nhật']) + ' · ' + e(k['Mã khách']) + '</div></div>' +
     (laQL() ? '<div class="the"><label>Phụ trách: <b>' + e(tenNV(k['NV phụ trách'])) + '</b> — chuyển cho</label>' +
-      '<select id="chuyenCho">' + D.nhanVien.filter(function (n) { return n.dangDung === 'Có'; }).map(function (n) {
+      '<select id="chuyenCho">' + dsNVBan().filter(function (n) { return n.dangDung === 'Có'; }).map(function (n) {
         return '<option value="' + e(n.ma) + '"' + (n.ma === (k['NV phụ trách'] || 'QL') ? ' selected' : '') + '>' + e(n.ten) + '</option>';
       }).join('') + '</select><div class="hang-nut"><button class="nut" onclick="chuyenKhach(\'' + ma + '\')">Chuyển</button></div>' +
       '<div class="nhat">Đơn cũ giữ người cũ (cho KPI), đơn mới theo người mới.</div></div>' : '') +
@@ -842,7 +847,7 @@ function veKhach(ma) {
             ? '<div class="hang-nut"><button class="nut" onclick="event.stopPropagation();daThanhToan(\'' + d['Mã đơn'] + '\',\'' + ma + '\')">Đã thanh toán hôm nay</button></div>' : '') + '</div>';
     }).join('') : '<p class="nhat">Chưa có đơn.</p>') +
     '<div class="hang-nut"><button class="nut chinh" onclick="sang(function(){veFormDon(\'' + ma + '\')})">+ Đơn</button>' +
-    '<button class="nut do" onclick="anKhach(\'' + ma + '\')">Ẩn khách</button></div>';
+    (laNL() ? '' : '<button class="nut do" onclick="anKhach(\'' + ma + '\')">Ẩn khách</button>') + '</div>';
   man(k['Tên khách'], html, true);
 }
 function themViec(ev, ma) {
@@ -860,7 +865,15 @@ function anKhach(ma) {
 // ---------- Form khách ----------
 function veFormKhach(ma) {
   var k = ma ? D.khach.filter(function (x) { return x['Mã khách'] === ma; })[0] : { 'Trạng thái': 'Mới', 'Loại khách': 'Doanh nghiệp', 'Nguồn': 'Nhập tay' };
-  var html = '<form onsubmit="luuKhach(event,\'' + (ma || '') + '\')">' +
+  var nhapCho = '';
+  if (!ma && laNL()) {   // tài khoản nhập liệu: khách mới phải giao cho một bạn
+    var macDinh = CUA_AI !== 'Tất cả' ? CUA_AI : '';
+    nhapCho = '<label>Nhập cho *</label><select name="NV phụ trách"><option value="">— chọn nhân viên —</option>' +
+      dsNVBan().filter(function (n) { return n.dangDung === 'Có'; }).map(function (n) {
+        return '<option value="' + e(n.ma) + '"' + (n.ma === macDinh ? ' selected' : '') + '>' + e(n.ma === 'QL' ? 'Anh Dũng' : n.ten + ' (' + n.ma + ')') + '</option>';
+      }).join('') + '</select>';
+  }
+  var html = '<form onsubmit="luuKhach(event,\'' + (ma || '') + '\')">' + nhapCho +
     o('Tên khách', 'Tên khách *', k['Tên khách']) + o('SĐT', 'SĐT *', k['SĐT'], 'tel') + o('Người liên hệ', 'Người liên hệ', k['Người liên hệ']) +
     '<div class="hai"><div><label>Loại khách</label>' + chon('Loại khách', LOAI_KHACH, k['Loại khách']) + '</div>' +
     '<div><label>Kênh</label>' + chon('Kênh', KENH, k['Kênh'], true) + '</div></div>' +
@@ -876,7 +889,8 @@ function luuKhach(ev, ma) {
   ev.preventDefault();
   var k = docForm(ev.target);
   if (!k['Tên khách'] || !k['SĐT']) return bao('Cần tên khách và SĐT.');
-  if (ma) k['Mã khách'] = ma; else k['Nguồn'] = 'Nhập tay';
+  if (!ma && laNL() && !k['NV phụ trách']) return bao('Chọn "Nhập cho" nhân viên nào.');
+  if (ma) k['Mã khách'] = ma; else k['Nguồn'] = laNL() ? 'Nhập liệu' : 'Nhập tay';
   goi('luuKhach', k, function (r) { bao('Đã lưu khách.'); taiLai(function () { lichSu = [veDanhSach]; moKhach(r['Mã khách']); }); });
 }
 
@@ -906,7 +920,7 @@ function veFormDon(maKhach, maDon) {
     '<div class="hang-nut"><button type="button" class="nut" onclick="thanhToanHomNay()">Đã thanh toán hôm nay</button></div>' +
     o('Ngày hết hạn HĐ', 'Ngày hết hạn HĐ (để trống = tự tính)', d['Ngày hết hạn HĐ'], 'date') +
     vung('Ghi chú', 'Ghi chú', d['Ghi chú']) +
-    '<div class="hang-nut"><button class="nut chinh">Lưu đơn</button>' + (maDon ? '<button type="button" class="nut do" onclick="anDon(\'' + maDon + '\',\'' + maKhach + '\')">Ẩn đơn</button>' : '') + '</div></form>';
+    '<div class="hang-nut"><button class="nut chinh">Lưu đơn</button>' + (maDon && !laNL() ? '<button type="button" class="nut do" onclick="anDon(\'' + maDon + '\',\'' + maKhach + '\')">Ẩn đơn</button>' : '') + '</div></form>';
   man(maDon ? 'Sửa đơn' : 'Đơn mới', html, true);
   var f = $('fd');
   var doiNhom = function (giuSP) {
@@ -1064,7 +1078,7 @@ function veKPI(thang) {
   });
 }
 function veTheKPI() {
-  var r = KPI_D, ql = !!r.quanLy;
+  var r = KPI_D, ql = !!(r.quanLy || r.nhapLieu);   // nhập liệu: được giao chỉ tiêu, sửa số; không thấy điểm tạm, không công bố
   var html = tabBar('kpi') + '<label>Tháng</label><input type="month" value="' + e(r.thang) + '" onchange="if(this.value)veKPI(this.value)">' +
     (KPI_LAM_MOI ? '<p class="nhat" id="kpi-moi">Đang cập nhật số mới nhất…</p>' : '') +
     (r.thang <= '2026-12' ? '<p class="nhat">Tháng ' + e(r.thang.slice(5) + '/' + r.thang.slice(0, 4)) + (r.thang === '2026-12' ? ' là kỳ thử, ' : ': ') +
@@ -1090,9 +1104,9 @@ function theKPI(t, i, ql) {
   if (cb) html += '<div class="tom">Điểm đã công bố: Doanh số ' + diem(cb.ds) + ' · Phát triển KH ' + diem(cb.pt) + ' · CSKH ' + diem(cb.cskh) +
     ' · Tuân thủ ' + diem(cb.tt) + '<br><span class="so-lon">' + diem(cb.tong) + ' điểm · ' + e(cb.xepLoai) + '</span></div>';
   else if (!ql) html += '<p class="nhat">Điểm và xếp loại hiện sau khi anh Dũng trao đổi 1-1 và công bố.</p>';
-  if (ql && c) html += '<div class="nhat">Điểm tạm (theo số hiện tại): Doanh số ' + diem(c.ds) + ' · Phát triển KH ' + diem(c.pt) + ' · CSKH ' + diem(c.cskh) +
+  if (ql && c && !laNL()) html += '<div class="nhat">Điểm tạm (theo số hiện tại): Doanh số ' + diem(c.ds) + ' · Phát triển KH ' + diem(c.pt) + ' · CSKH ' + diem(c.cskh) +
     ' · Tuân thủ ' + diem(c.tt) + ' → <b>' + diem(c.tong) + ' · ' + e(c.xepLoai) + '</b></div>';
-  if (ql) html += '<div class="hang-nut"><button class="nut" onclick="moKPI(\'' + t.ma + '\')">' + (KPI_MO === t.ma ? 'Đóng' : 'Giao chỉ tiêu, sửa, công bố') + '</button></div>' +
+  if (ql) html += '<div class="hang-nut"><button class="nut" onclick="moKPI(\'' + t.ma + '\')">' + (KPI_MO === t.ma ? 'Đóng' : laNL() ? 'Nhập số KPI' : 'Giao chỉ tiêu, sửa, công bố') + '</button></div>' +
     (KPI_MO === t.ma ? formKPI(t) : '');
   return html + '</div>';
 }
@@ -1128,9 +1142,9 @@ function formKPI(t) {
     '<div class="hai"><div>' + oso('% báo cáo', '% báo cáo đúng hạn (vd 90)') + '</div><div>' + oso('Muộn/sớm', 'Lần đi muộn/về sớm') + '</div></div>' +
     oso('Nghỉ không phép', 'Ngày nghỉ không phép') +
     '<div class="hai"><div>' + ock('Loại trừ Điều 9', 'Loại trừ Điều 9') + '</div><div>' + ock('Dưới 50% công', 'Làm dưới 50% ngày công') + '</div></div>' +
-    vung('Ghi chú', 'Ghi chú điều chỉnh (chỉ anh thấy)', o['Ghi chú']) +
+    (laNL() ? '' : vung('Ghi chú', 'Ghi chú điều chỉnh (chỉ anh thấy)', o['Ghi chú'])) +
     '<div class="hang-nut"><button class="nut chinh">Lưu</button>' +
-    '<button type="button" class="nut" onclick="congBoKPI(\'' + t.ma + '\')">' + (t.congBo ? 'Công bố lại' : 'Công bố') + '</button></div>' +
+    (laNL() ? '' : '<button type="button" class="nut" onclick="congBoKPI(\'' + t.ma + '\')">' + (t.congBo ? 'Công bố lại' : 'Công bố') + '</button>') + '</div>' +
     '<h2>Đơn đã tính (' + d.donTinh.length + ')</h2>' + (d.donTinh.length ? d.donTinh.map(function (x) {
       return '<div class="dong nhat"><span>' + e(x.khach) + ' · ' + e(x.sanPham) + ' × ' + e(x.soLuong) + ' · ' + e(x.loai === 'bán' ? 'K bán' : x.loai === 'thuê' ? 'L thuê' : 'M MBS') + (x.toktok ? ' · TokTok' : '') + (x.daThu ? ' · đã thu' : '') + '</span><span>' + tien(x.tien) + '</span></div>';
     }).join('') : '<p class="nhat">Chưa có đơn nào tính vào tháng này.</p>') + '</form>';
@@ -1181,19 +1195,20 @@ function veNhanVien() {
   var khungThem = '<div class="hang-nut"><button class="nut chinh" onclick="sang(veThemNV)">+ Thêm nhân viên</button></div>';
   var html = khungThem + khungTeam + khungTao + D.nhanVien.filter(function (n) { return n.dangDung !== 'Đã xoá'; }).map(function (n) {
     var soKhach = D.khach.filter(function (k) { return k['NV phụ trách'] === n.ma; }).length;
-    if (n.vaiTro !== 'Nhân viên') {   // khối 11: dòng của anh Dũng chỉ để nối Telegram
+    if (n.vaiTro === 'Quản lý') {   // khối 11: dòng của anh Dũng chỉ để nối Telegram
       return '<div class="the"><div class="dong"><span class="ten">' + e(n.hoTen) + ' (anh)</span></div>' +
         '<div class="nhat">Telegram: ' + (n.tgNoi ? 'đã nối' : 'chưa nối') + (n.tgLoi ? ' · không gửi được (' + e(n.tgLoi) + ')' : '') + '</div>' +
         '<div class="hang-nut">' + (n.tgNoi || n.tgLoi ? '<button class="nut" onclick="goNoiTeam(\'' + n.ma + '\')">Gỡ nối Telegram</button>' : '<button class="nut" onclick="linkNoiTeam(\'' + n.ma + '\')">Lấy link Telegram</button>') + '</div></div>';
     }
-    return '<div class="the"><div class="dong"><span class="ten">' + e(n.hoTen) + '</span><span class="nhan' + (n.dangDung === 'Có' ? '' : ' bg') + '">' +
+    var nl = n.vaiTro === 'Nhập liệu';
+    return '<div class="the"><div class="dong"><span class="ten">' + e(n.hoTen) + (nl ? ' · nhập liệu' : '') + '</span><span class="nhan' + (n.dangDung === 'Có' ? '' : ' bg') + '">' +
       (n.dangDung === 'Có' ? 'Đang dùng' : 'Đã tắt') + '</span></div>' +
-      '<div class="nhat">' + e(n.ma) + ' · ' + e(n.gmail) + ' · ' + soKhach + ' khách</div>' +
+      '<div class="nhat">' + e(n.ma) + (n.gmail ? ' · ' + e(n.gmail) : '') + (nl ? ' · nhập khách, đơn, việc, số KPI cho cả team; không ẩn, không công bố KPI, không báo giá' : ' · ' + soKhach + ' khách') + '</div>' +
       '<div class="nhat">PIN: ' + (!n.coMa ? 'chưa cấp' : n.pinDaDung ? 'PIN cũ (dùng 1 lần) đã hết, cần cấp mã mới' : 'đã cấp ' + e(n.lanCapMa)) + '</div>' +
-      '<div class="nhat">Telegram: ' + (n.tgNoi ? 'đã nối' : 'chưa nối') + (n.tgLoi ? ' · không gửi được (' + e(n.tgLoi) + ')' : '') + '</div>' +
+      (nl ? '' : '<div class="nhat">Telegram: ' + (n.tgNoi ? 'đã nối' : 'chưa nối') + (n.tgLoi ? ' · không gửi được (' + e(n.tgLoi) + ')' : '') + '</div>') +
       '<div class="hang-nut"><button class="nut chinh" onclick="capMa(\'' + n.ma + '\')">Cấp mã mới</button>' +
       '<button class="nut' + (n.dangDung === 'Có' ? ' do' : '') + '" onclick="doiTrangThai(\'' + n.ma + '\')">' + (n.dangDung === 'Có' ? 'Tắt' : 'Bật') + '</button>' +
-      (n.tgNoi || n.tgLoi ? '<button class="nut" onclick="goNoiTeam(\'' + n.ma + '\')">Gỡ nối Telegram</button>' : '<button class="nut" onclick="linkNoiTeam(\'' + n.ma + '\')">Lấy link Telegram</button>') +
+      (nl ? '' : n.tgNoi || n.tgLoi ? '<button class="nut" onclick="goNoiTeam(\'' + n.ma + '\')">Gỡ nối Telegram</button>' : '<button class="nut" onclick="linkNoiTeam(\'' + n.ma + '\')">Lấy link Telegram</button>') +
       '<button class="nut do" onclick="xoaNV(\'' + n.ma + '\')">Xoá</button>' +
       '</div></div>';
   }).join('') + '<p class="nhat">Tắt: bạn ấy vào app không được nữa (khách vẫn giữ nguyên). Cấp mã mới: ra PIN mới; PIN cũ và mọi máy đang đăng nhập của bạn ấy hết hiệu lực. Xoá: bạn ấy biến khỏi danh sách và không vào app được nữa; khách, đơn, việc, báo giá của bạn ấy vẫn giữ, anh vẫn xem được.</p>' +
@@ -1238,7 +1253,8 @@ function veThemNV() {
     '<label>Họ tên *</label><input id="nvHoTen" placeholder="Ví dụ: Nguyễn Văn An" autocomplete="off">' +
     '<label>Tên gọi (hiện trong app, không trùng bạn khác)</label><input id="nvTen" placeholder="Ví dụ: An" autocomplete="off">' +
     '<label>Gmail</label><input id="nvGmail" type="email" placeholder="ban@gmail.com" autocomplete="off">' +
-    '<p class="nhat">App tạo 3 tab riêng cho bạn ấy trong Sheet và cấp PIN ngay để anh gửi.</p>' +
+    '<label>Vai trò</label><select id="nvVaiTro"><option value="Nhân viên">Nhân viên bán hàng</option><option value="Nhập liệu">Nhập liệu (bot nhập số cho cả team)</option></select>' +
+    '<p class="nhat">Nhân viên: app tạo 3 tab riêng trong Sheet. Nhập liệu: không có tab riêng, bản thân không bị tính KPI; xem và nhập khách, đơn, việc, số KPI cho cả team; không ẩn/xoá, không công bố KPI. Cả hai đều được cấp PIN ngay để anh gửi.</p>' +
     '<div class="hang-nut"><button class="nut chinh" onclick="luuThemNV()">Thêm và cấp PIN</button></div></div>', true);
   setTimeout(function () { if ($('nvMa')) $('nvMa').focus(); }, 50);
 }
@@ -1246,7 +1262,7 @@ function luuThemNV() {
   var ma = $('nvMa').value.trim().toUpperCase(), hoTen = $('nvHoTen').value.trim(), ten = $('nvTen').value.trim(), gmail = $('nvGmail').value.trim();
   if (!ma) return bao('Nhập Mã NV (mã công ty).');
   if (!hoTen) return bao('Nhập họ tên nhân viên.');
-  goi('themNV', { ma: ma, hoTen: hoTen, ten: ten, gmail: gmail }, function (r) {
+  goi('themNV', { ma: ma, hoTen: hoTen, ten: ten, gmail: gmail, vaiTro: $('nvVaiTro').value }, function (r) {
     man('Đã thêm ' + r.ten, '<div class="the"><div class="nhat">Mã NV</div><div class="ma-lon">' + e(r.ma) + '</div><div class="nhat">PIN</div><div class="ma-lon">' + e(r.pin) + '</div>' +
       '<p>Gửi <b>riêng</b> cho ' + e(r.ten) + ' qua Zalo, kèm link app: Mã NV <b>' + e(r.ma) + '</b> và PIN ở trên. PIN chỉ hiện <b>một lần</b> ở đây; quên thì anh bấm "Cấp mã mới".</p>' +
       '<div class="hang-nut"><button class="nut chinh" onclick="taiLai(function(){lichSu=[veDanhSach,veNhanVien];veNhanVien();})">Xong</button></div></div>', false);
