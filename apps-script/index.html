@@ -151,16 +151,24 @@ function $(id) { return document.getElementById(id); }
 function e(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
 function tien(n) { n = Number(n) || 0; return n ? n.toLocaleString('vi-VN') + 'đ' : ''; }
 function so(s) { return String(s || '').replace(/[^\d+]/g, ''); }
-function bao(t) { var b = $('bao'); b.textContent = t; b.style.display = 'block'; clearTimeout(bao.h); bao.h = setTimeout(function () { b.style.display = 'none'; }, 3000); }
+// giu = true: hiện tới khi có báo khác (dùng cho "Đang lưu…", 25/12/2026: trước đây chữ tắt sau 3 giây dù máy chủ chưa lưu xong, nhìn như app đơ).
+function bao(t, giu) { var b = $('bao'); b.textContent = t; b.style.display = 'block'; clearTimeout(bao.h); clearTimeout(bao.h2); if (!giu) bao.h = setTimeout(function () { b.style.display = 'none'; }, /^Lỗi/.test(t) ? 8000 : 3000); }
+function tatBao() { clearTimeout(bao.h); clearTimeout(bao.h2); $('bao').style.display = 'none'; }
 // Đang lưu thì khoá mọi nút, tránh bấm 2 lần ra 2 dòng giống nhau (lỗi gặp 14/10/2026).
 var dangLuu = false;
 function khoa(b) { dangLuu = b; Array.prototype.forEach.call(document.querySelectorAll('button'), function (x) { x.disabled = b; }); }
 function goi(ham, arg, xong, khiLoi) {
   var ghi = ham !== 'layDuLieu' && ham !== 'layNhatKy' && ham !== 'layKPI' && ham !== 'nhacTrangThai' && ham !== 'layThang' && ham !== 'layBaoGia' && ham !== 'xuatBaoGiaPdf' && ham !== 'ttMatKhauQT';
-  if (ghi) { if (dangLuu) return; khoa(true); bao(ham === 'dangNhap' ? 'Đang đăng nhập…' : 'Đang lưu…'); }
+  if (ghi) {
+    if (dangLuu) return;
+    khoa(true);
+    var chu = ham === 'dangNhap' ? 'Đang đăng nhập…' : 'Đang lưu…';
+    bao(chu, true);
+    bao.h2 = setTimeout(function () { if (dangLuu) bao(chu + ' Máy chủ Google đang ghi, chờ chút, đừng tắt app.', true); }, 4000);
+  }
   BO_TAI_LAI = false;
   chay(ham, arg, function (r) {
-      if (ghi) khoa(false);
+      if (ghi) { khoa(false); tatBao(); }
       if (r && r.__doi) { apDoi(r.__doi); BO_TAI_LAI = true; r = r.__kq; }   // tăng tốc gói 2: máy chủ đã gửi đúng dòng vừa đổi
       xong(r);
     }, function (loi) {
@@ -1177,7 +1185,7 @@ function congBoKPI(ma) {
 function chuyenKhach(ma) {
   var maNV = $('chuyenCho').value;
   if (!confirm('Chuyển khách này cho ' + tenNV(maNV) + '?')) return;
-  goi('chuyenKhach', { maKhach: ma, maNV: maNV }, function () { bao('Đã chuyển cho ' + tenNV(maNV) + '.'); taiLai(function () { lichSu = [veDanhSach]; moKhach(ma); }); });
+  goi('chuyenKhach', { maKhach: ma, maNV: maNV }, function () { bao('Đã chuyển cho ' + tenNV(maNV) + '.'); taiLai(function () { lichSu = [veDanhSach]; moKhach(ma); }); });   // máy chủ gửi lại dòng vừa đổi nên taiLai không tải lại toàn bộ
 }
 function veNhanVien() {
   var tm = D.team || {};
@@ -1351,6 +1359,23 @@ function tinhDongBG(d) {
   };
 }
 var PA_TEN = { ca: 'Mua và thuê', mua: 'Chỉ mua', thue: 'Chỉ thuê' };
+// Báo giá VAT 0% cho DN chế xuất (26/12/2026): giá lưu là giá gồm VAT 10%, lúc tính/hiện mới chia 1,1 (cọc giữ nguyên). Cùng cách với máy chủ.
+var THUE_TEN = { vat10: 'Thường (giá gồm VAT 10%)', vat0: 'DN chế xuất (giá trước thuế, VAT 0%)' };
+function truocThue(n) { return typeof n === 'number' ? Math.round(n / 1.1) : n; }
+function chuTruocThue(s) { return String(s).replace(/(\d{1,3}(?:\.\d{3})+)\s?đ/g, function (m, a) { return String(truocThue(Number(a.replace(/\./g, '')))).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + 'đ'; }); }
+function dongTheoThue(d, vat0) {
+  if (!vat0) return d;
+  var x = JSON.parse(JSON.stringify(d)), f = function (g) { if (g && typeof g === 'object') g.gia = truocThue(g.gia); };
+  x.gia = truocThue(x.gia);
+  (x.thueCo || []).forEach(f); (x.goi || []).forEach(f);
+  return x;
+}
+function bgTheoThue(b) {   // báo giá đã lưu → bản để hiện / xuất Excel
+  if (b.thue !== 'vat0') return b;
+  var x = JSON.parse(JSON.stringify(b));
+  x.dong = x.dong.map(function (d) { return dongTheoThue(d, true); });
+  return x;
+}
 
 function veBaoGia() {
   lichSu = [veBaoGia];
@@ -1385,7 +1410,7 @@ function locBG() {
   $('dsBG').innerHTML = ds.length ? ds.map(function (b) {
     return '<div class="the bam" onclick="moBG(\'' + e(b.ma) + '\')"><div class="dong"><span class="ten">' + e(b.khach.ten) + '</span><span class="nhat">' + e(ngayDep(b.ngay)) + '</span></div>' +
       '<div class="nhat">' + e(b.dong.map(function (d) { return d.mau + (d.slMua && b.phuongAn !== 'thue' ? ' × ' + d.slMua : ''); }).join(', ')) + '</div>' +
-      '<div class="dong nhat"><span>' + e(b.ma) + ' · ' + e(PA_TEN[b.phuongAn] || '') + (laQL() ? ' · ' + e(tenNV(b.nguoiLap)) : '') + '</span><span>' +
+      '<div class="dong nhat"><span>' + e(b.ma) + ' · ' + e(PA_TEN[b.phuongAn] || '') + (b.thue === 'vat0' ? ' · VAT 0%' : '') + (laQL() ? ' · ' + e(tenNV(b.nguoiLap)) : '') + '</span><span>' +
       (b.phuongAn !== 'thue' && b.tongMua ? tienBG(Number(b.tongMua)) : '') + '</span></div></div>';
   }).join('') : '<p class="trong">' + (BG.ds.length ? (laQL() && CUA_AI !== 'Tất cả' && !q ? 'Bạn này chưa có báo giá nào.' : 'Không có báo giá nào khớp.') : 'Chưa có báo giá. Bấm "+ Báo giá" để lập.') + '</p>';
 }
@@ -1395,9 +1420,11 @@ function bgTheoMa(ma) { return BG.ds.filter(function (b) { return b.ma === ma; }
 function veChiTietBG(ma) {
   var b = bgTheoMa(ma);
   if (!b) return veBaoGia();
+  b = bgTheoThue(b);
   var tt = function (nhan, v) { return v ? '<div class="tt"><b>' + nhan + ':</b> ' + e(v) + '</div>' : ''; };
   var coKhach = b.maKhach && D.khach.some(function (k) { return k['Mã khách'] === b.maKhach; });
-  var html = '<div class="the"><div class="dong"><span class="ten">' + e(b.khach.ten) + '</span><span class="nhan">' + e(PA_TEN[b.phuongAn]) + '</span></div>' +
+  var html = '<div class="the"><div class="dong"><span class="ten">' + e(b.khach.ten) + '</span><span class="nhan">' + e(PA_TEN[b.phuongAn]) + (b.thue === 'vat0' ? ' · VAT 0%' : '') + '</span></div>' +
+    (b.thue === 'vat0' ? '<div class="tt"><b>Loại:</b> ' + e(THUE_TEN.vat0) + '</div>' : '') +
     tt('MST', b.khach.mst) + tt('Địa chỉ', b.khach.diaChi) + tt('Người liên hệ', [b.khach.lienHe, b.khach.sdt].filter(String).join(' - ')) +
     tt('Tư vấn viên', b.tuVan) + '<div class="nhat">' + e(b.ma) + ' · lập ' + e(ngayDep(b.ngay)) + (laQL() ? ' · ' + e(tenNV(b.nguoiLap)) : '') +
     (b.maKhach ? ' · khách ' + e(b.maKhach) : ' · khách mới chưa lưu') + '</div></div>' +
@@ -1409,7 +1436,7 @@ function veChiTietBG(ma) {
           return '<div class="tt"><b>Thuê ' + g.thang + ' tháng:</b> ' + tienBG(g.gia) + '/tháng × ' + d.slThue + ' máy · ban đầu ' + tienBG(g.banDau) + '</div>';
         }).join('') : '<div class="nhat">' + (d.thueCo && d.thueCo.length ? 'Không chọn gói thuê' : 'Chỉ bán, thuê liên hệ') + '</div>') : '') + '</div>';
     }).join('') +
-    (b.phuongAn !== 'thue' && b.dong.length > 1 ? '<div class="tom"><div class="dong"><span>Tổng thanh toán khi mua</span><b>' + tienBG(Number(b.tongMua) || 0) + '</b></div></div>' : '') +
+    (b.phuongAn !== 'thue' && b.dong.length > 1 ? '<div class="tom"><div class="dong"><span>Tổng thanh toán khi mua' + (b.thue === 'vat0' ? ' (VAT 0%)' : '') + '</span><b>' + tienBG(Number(b.tongMua) || 0) + '</b></div></div>' : '') +
     (b.ghiChu ? '<div class="the nhat" style="white-space:pre-wrap">' + e(b.ghiChu) + '</div>' : '') +
     '<div class="hang-nut"><button class="nut chinh" onclick="taiPdfBG(\'' + e(ma) + '\')">Tải PDF</button><button class="nut chinh" onclick="taiExcelBG(\'' + e(ma) + '\')">Tải Excel</button></div>' +
     '<div id="taiVe"></div>' +
@@ -1447,7 +1474,7 @@ function taiPdfBG(ma) {
 function taiExcelBG(ma) {
   var b = bgTheoMa(ma);
   if (!b) return;
-  var ten = 'Bao-gia-' + b.ma + '-' + (boDauBG(b.khach.ten).slice(0, 30) || 'khach') + '.xlsx';
+  var ten = 'Bao-gia-' + b.ma + (b.thue === 'vat0' ? '-VAT0' : '') + '-' + (boDauBG(b.khach.ten).slice(0, 30) || 'khach') + '.xlsx';
   hienFileBG(ten, new Blob([xlsxBaoGia(b)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   bao('Đã tạo ' + ten);
 }
@@ -1459,11 +1486,11 @@ function veFormBG(ma, maKhach, chep) {
   taiBG(function () {
     var cu = ma ? bgTheoMa(ma) : null;
     if (cu) {
-      BG_F = JSON.parse(JSON.stringify({ ma: chep ? '' : cu.ma, maKhach: cu.maKhach || '', khach: cu.khach, tuVan: cu.tuVan, phuongAn: cu.phuongAn, dong: cu.dong, ghiChu: cu.ghiChu || '' }));
+      BG_F = JSON.parse(JSON.stringify({ ma: chep ? '' : cu.ma, maKhach: cu.maKhach || '', khach: cu.khach, tuVan: cu.tuVan, phuongAn: cu.phuongAn, dong: cu.dong, ghiChu: cu.ghiChu || '', thue: cu.thue || 'vat10' }));
       if (chep) BG_F.dong.forEach(function (d) { var m = mauBG(d.mau); if (m) { d.ten = m.ten; d.maDong = m.maDong; d.gia = m.gia; d.thueCo = m.thue; d.goi = m.thue.filter(function (g) { return d.goi.some(function (x) { return x.thang === g.thang; }); }); } });
       BG_F.dong.forEach(function (d) { d.goi = (d.goi || []).map(function (g) { return g.thang; }); });
     } else {
-      BG_F = { ma: '', maKhach: '', khach: { ten: '', mst: '', diaChi: '', lienHe: '', sdt: '' }, phuongAn: 'ca', dong: [], ghiChu: '',
+      BG_F = { ma: '', maKhach: '', khach: { ten: '', mst: '', diaChi: '', lienHe: '', sdt: '' }, phuongAn: 'ca', thue: 'vat10', dong: [], ghiChu: '',
         tuVan: localStorage.getItem(KHOA_TU_VAN) || (D.toi.ma === 'QL' ? BG.congTy.tuVanQL : D.toi.ten) };
       if (maKhach) chonKhachBG(maKhach, true);
     }
@@ -1490,7 +1517,9 @@ function veLaiFormBG() {
       ' onchange="BG_F.luuKhachMoi=this.checked"> Lưu khách này vào danh sách khách (cần SĐT)</label>' : '') + '</div>' +
     '<div class="the">' + oBG('tuVan', 'Tư vấn viên (in trên báo giá)', f.tuVan) +
     '<label>Phương án</label><select onchange="BG_F.phuongAn=this.value;veDongBG()">' + ['ca', 'mua', 'thue'].map(function (p) {
-      return '<option value="' + p + '"' + (f.phuongAn === p ? ' selected' : '') + '>' + PA_TEN[p] + '</option>'; }).join('') + '</select></div>' +
+      return '<option value="' + p + '"' + (f.phuongAn === p ? ' selected' : '') + '>' + PA_TEN[p] + '</option>'; }).join('') + '</select>' +
+    '<label>Loại báo giá</label><select onchange="BG_F.thue=this.value;veDongBG()">' + ['vat10', 'vat0'].map(function (p) {
+      return '<option value="' + p + '"' + (f.thue === p ? ' selected' : '') + '>' + THUE_TEN[p] + '</option>'; }).join('') + '</select></div>' +
     '<h2>Mẫu báo giá</h2><div id="dongBG"></div>' +
     '<select onchange="themMauBG(this.value);this.value=\'\'"><option value="">+ Thêm mẫu…</option>' + Object.keys(nhomMau).map(function (l) {
       return '<optgroup label="' + e(l) + '">' + nhomMau[l].map(function (m) { return '<option value="' + e(m.ma) + '">' + e(m.ten) + ' · ' + tienBG(m.gia) + '</option>'; }).join('') + '</optgroup>';
@@ -1540,15 +1569,16 @@ function goiBG(i, thang, co) {
   if (co) d.goi.push(thang);
   tinhLaiBG(i);
 }
-function dongTinhBG(d) {   // đổi danh sách số tháng đã chọn thành gói có giá để tính
-  return { gia: d.gia, slMua: d.slMua, ck: d.ck, slThue: d.slThue, goi: (d.thueCo || []).filter(function (g) { return d.goi.indexOf(g.thang) >= 0; }) };
+function dongTinhBG(d) {   // đổi danh sách số tháng đã chọn thành gói có giá để tính (báo giá VAT 0% thì ra giá trước thuế)
+  return dongTheoThue({ gia: d.gia, slMua: d.slMua, ck: d.ck, slThue: d.slThue, goi: (d.thueCo || []).filter(function (g) { return d.goi.indexOf(g.thang) >= 0; }) }, BG_F.thue === 'vat0');
 }
 function veDongBG() {
   var f = BG_F;
   $('dongBG').innerHTML = f.dong.length ? f.dong.map(function (d, i) {
     var oD = function (k, nhan, v) { return '<div><label>' + nhan + '</label><input data-bg="dong.' + i + '.' + k + '" type="number" min="0" step="any" inputmode="decimal" value="' + e(v) + '" oninput="bgO(this)"></div>'; };
+    var h = dongTheoThue(d, f.thue === 'vat0');
     return '<div class="the"><div class="dong"><span class="ten">' + e(d.ten) + '</span><button type="button" class="nut do" style="padding:4px 10px" onclick="boMauBG(' + i + ')">Bỏ</button></div>' +
-      '<div class="nhat">Giá niêm yết ' + tienBG(d.gia) + (d.thueCo.length ? ' · thuê ' + d.thueCo.map(function (g) { return g.thang + 'th ' + tienBG(g.gia); }).join(', ') : ' · chỉ bán') + '</div>' +
+      '<div class="nhat">' + (f.thue === 'vat0' ? 'Giá trước thuế ' : 'Giá niêm yết ') + tienBG(h.gia) + (h.thueCo.length ? ' · thuê ' + h.thueCo.map(function (g) { return g.thang + 'th ' + tienBG(g.gia); }).join(', ') : ' · chỉ bán') + '</div>' +
       (f.phuongAn !== 'thue' ? '<div class="hai">' + oD('slMua', 'SL mua', d.slMua) + oD('ck', 'Chiết khấu (%)', d.ck) + '</div>' : '') +
       (f.phuongAn !== 'mua' ? (d.thueCo.length ? '<div class="hai">' + oD('slThue', 'SL máy thuê', d.slThue) + '<div><label>Gói thuê đưa vào</label>' +
         d.thueCo.map(function (g) {
@@ -1565,7 +1595,7 @@ function tinhLaiBG(i) {
   if (f.phuongAn !== 'mua') t.thue.forEach(function (g) { x.push('Thuê ' + g.thang + 'th: ban đầu ' + tienBG(g.banDau) + ', cả gói ' + tienBG(g.tong)); });
   if ($('tinhBG' + i)) $('tinhBG' + i).innerHTML = x.join('<br>');
   var tong = f.dong.reduce(function (s, d) { return s + tinhDongBG(dongTinhBG(d)).thanhTien; }, 0);
-  if ($('tongBG')) $('tongBG').innerHTML = f.phuongAn !== 'thue' && f.dong.length > 1 ? '<div class="tom"><div class="dong"><span>Tổng thanh toán khi mua</span><b>' + tienBG(tong) + '</b></div></div>' : '';
+  if ($('tongBG')) $('tongBG').innerHTML = f.phuongAn !== 'thue' && f.dong.length > 1 ? '<div class="tom"><div class="dong"><span>Tổng thanh toán khi mua' + (f.thue === 'vat0' ? ' (VAT 0%)' : '') + '</span><b>' + tienBG(tong) + '</b></div></div>' : '';
 }
 function luuBG() {
   var f = BG_F;
@@ -1576,7 +1606,7 @@ function luuBG() {
   localStorage.setItem(KHOA_TU_VAN, f.tuVan || '');
   goi('luuBaoGia', {
     ma: f.ma, maKhach: f.loai === 'cu' ? f.maKhach : '', khach: f.khach, luuKhachMoi: f.loai === 'moi' && !f.ma && f.luuKhachMoi,
-    tuVan: f.tuVan, phuongAn: f.phuongAn, ghiChu: f.ghiChu,
+    tuVan: f.tuVan, phuongAn: f.phuongAn, thue: f.thue, ghiChu: f.ghiChu,
     dong: f.dong.map(function (d) { return { mau: d.mau, slMua: d.slMua, ck: d.ck, slThue: d.slThue, goi: d.goi }; })
   }, function (b) {
     BG.ds = BG.ds.filter(function (x) { return x.ma !== b.ma; });
@@ -1590,19 +1620,26 @@ function luuBG() {
 // ----- File Excel (.xlsx) dựng ngay trên máy: bố cục như file báo giá T12, có công thức để sửa số lượng / chiết khấu -----
 function xlsxBaoGia(b) {
   var ct = BG.congTy, R = [], M = [], H = {};
+  var vat0 = b.thue === 'vat0';
+  b = bgTheoThue(b);
+  var chuTong = vat0 ? 'TỔNG THANH TOÁN KHI MUA (chưa gồm VAT · VAT 0%)' : 'TỔNG THANH TOÁN KHI MUA (đã bao gồm VAT)';
   var r = 0;
   function o(c, v, s, f) { (R[r] = R[r] || [])[c] = { v: v, s: s || 0, f: f }; }
   function gop(c1, c2, v, s) { o(c1, v, s); for (var c = c1 + 1; c <= c2; c++) o(c, '', s); if (c2 > c1) M.push([r, c1, r, c2]); }
   function xuong(n) { r += (n || 1); }
   function caoTheoChu(s, rong) { var n = Math.ceil(String(s).length / (rong || 105)); if (n > 1) H[r] = 15 * n; }
   var mau = {};
-  BG.mau.forEach(function (m) { mau[m.ma] = m; });
+  BG.mau.forEach(function (m) {
+    if (vat0) { m = JSON.parse(JSON.stringify(m)); m.tinhNang = m.tinhNang.map(chuTruocThue); m.ghiChuMua = m.ghiChuMua.map(chuTruocThue); }
+    mau[m.ma] = m;
+  });
   gop(0, 6, ct.ten, 1); xuong();
   gop(0, 6, 'Mã số thuế: ' + ct.mst + (b.tuVan ? '     |     Tư vấn viên: ' + b.tuVan : ''), 0); xuong();
   ct.chiNhanh.forEach(function (x) { o(0, '📍 ' + x[0], 2); gop(1, 6, x[1], 0); xuong(); });
   xuong();
   gop(0, 6, 'BÁO GIÁ ' + (b.phuongAn === 'mua' ? 'MUA MÁY' : b.phuongAn === 'thue' ? 'THUÊ MÁY' : 'MUA VÀ THUÊ'), 11); H[r] = 26; xuong();
-  gop(0, 6, ct.vat + ' · Số: ' + b.ma + ' · Ngày: ' + ngayDep(b.ngay), 12); xuong(2);
+  if (vat0) { gop(0, 6, 'DÀNH CHO DOANH NGHIỆP CHẾ XUẤT · VAT 0%', 16); xuong(); }
+  gop(0, 6, (vat0 ? ct.vat0 : ct.vat) + ' · Số: ' + b.ma + ' · Ngày: ' + ngayDep(b.ngay), 12); xuong(2);
   gop(0, 6, '  THÔNG TIN KHÁCH HÀNG', 6); xuong();
   [['Khách hàng', b.khach.ten], ['Mã số thuế', b.khach.mst], ['Địa chỉ', b.khach.diaChi], ['Người liên hệ', [b.khach.lienHe, b.khach.sdt].filter(String).join(' - ')]].forEach(function (x) {
     o(0, x[0], 14); gop(1, 6, x[1] || '', 5); xuong();
@@ -1621,7 +1658,7 @@ function xlsxBaoGia(b) {
       else gop(4, 6, b.phuongAn === 'mua' ? '' : 'Chỉ bán, thuê liên hệ', 13);
       xuong();
     });
-    if (b.phuongAn !== 'thue') { gop(0, 2, 'TỔNG THANH TOÁN KHI MUA (đã bao gồm VAT)', 9); o(3, tong, 10); xuong(); }
+    if (b.phuongAn !== 'thue') { gop(0, 2, chuTong, 9); o(3, tong, 10); xuong(); }
   }
   b.dong.forEach(function (d) {
     var m = mau[d.mau] || { thongSo: [], tinhNang: [], ghiChuMua: [] }, t = tinhDongBG(d), so = 0;
@@ -1638,11 +1675,11 @@ function xlsxBaoGia(b) {
     if (b.phuongAn !== 'thue') {
       so++; xuong();
       gop(0, 6, '  PHƯƠNG ÁN ' + so + ': MUA MÁY', 6); xuong();
-      gop(0, 1, 'Sản phẩm', 3); o(2, 'Số lượng', 3); o(3, 'Đơn giá niêm yết', 3); o(4, 'Chiết khấu (%)', 3); o(5, 'Đơn giá sau chiết khấu', 3); o(6, 'Thành tiền', 3); H[r] = 30; xuong();
+      gop(0, 1, 'Sản phẩm', 3); o(2, 'Số lượng', 3); o(3, vat0 ? 'Đơn giá trước thuế' : 'Đơn giá niêm yết', 3); o(4, 'Chiết khấu (%)', 3); o(5, 'Đơn giá sau chiết khấu', 3); o(6, 'Thành tiền', 3); H[r] = 30; xuong();
       var n = r + 1;
       gop(0, 1, d.maDong, 5); o(2, d.slMua, 13); o(3, d.gia, 4); o(4, (Number(d.ck) || 0) / 100, 8);
       o(5, t.donGia, 4, 'ROUND(D' + n + '*(1-E' + n + '),0)'); o(6, t.thanhTien, 4, 'C' + n + '*F' + n); xuong();
-      gop(0, 5, 'TỔNG THANH TOÁN KHI MUA (đã bao gồm VAT)', 9); o(6, t.thanhTien, 10, 'G' + n); xuong();
+      gop(0, 5, chuTong, 9); o(6, t.thanhTien, 10, 'G' + n); xuong();
       m.ghiChuMua.forEach(function (x) { gop(0, 6, '  •  ' + x, 7); caoTheoChu(x); xuong(); });
     }
     if (b.phuongAn !== 'mua') {
@@ -1658,7 +1695,7 @@ function xlsxBaoGia(b) {
           o(4, g.coc, typeof g.coc === 'number' ? 4 : 13); o(5, g.banDau, 4, 'IF(ISNUMBER(E' + n + '),E' + n + '*C' + n + '+D' + n + ',"Liên hệ")');
           o(6, g.tong, 4, 'B' + n + '*C' + n + '*' + g.thang); xuong();
         });
-        ct.ghiChuThue.forEach(function (x) { gop(0, 6, '  •  ' + x, 7); caoTheoChu(x); xuong(); });
+        (vat0 ? [ct.ghiChuThue0].concat(ct.ghiChuThue.slice(1)) : ct.ghiChuThue).forEach(function (x) { gop(0, 6, '  •  ' + x, 7); caoTheoChu(x); xuong(); });
       }
     }
   });
